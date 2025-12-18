@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduMind - Admin Dashboard</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div class="header admin">
+        <div class="header-content">
+            <h1>EduMind - Admin Dashboard (Back Office)</h1>
+            <div class="user-info">
+                <span>Welcome, {{USER_NAME}}</span>
+                <a href="../api/logout.php" class="btn-logout">Logout</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="container admin">
+        <div id="message" class="message"></div>
+        
+        <div class="section">
+            <h2>All Reports - Advanced Filters</h2>
+            
+            <div class="filters-grid">
+                <div class="filter-group">
+                    <label>Student Name</label>
+                    <input type="text" id="filterStudent" class="form-control" placeholder="Search student...">
+                </div>
+                <div class="filter-group">
+                    <label>Teacher Name</label>
+                    <input type="text" id="filterTeacher" class="form-control" placeholder="Search teacher...">
+                </div>
+                <div class="filter-group">
+                    <label>Category</label>
+                    <select id="filterCategory" class="form-control">
+                        <option value="all">All Categories</option>
+                        <option value="teacher-to-student">Teacher to Student</option>
+                        <option value="student-to-teacher">Student to Teacher</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label>Status</label>
+                    <select id="filterStatus" class="form-control">
+                        <option value="All Reports">All Status</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Reviewed">Reviewed</option>
+                        <option value="Kept">Kept</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label>Date From</label>
+                    <input type="date" id="filterDateFrom" class="form-control">
+                </div>
+                <div class="filter-group">
+                    <label>Date To</label>
+                    <input type="date" id="filterDateTo" class="form-control">
+                </div>
+                <div class="filter-group" style="display: flex; align-items: flex-end;">
+                    <button class="btn btn-clear" onclick="clearFilters()">Clear Filters</button>
+                </div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Student</th>
+                        <th>Teacher</th>
+                        <th>Quiz/Lesson</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                        <th>Content</th>
+                        <th>Rating</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="reportsTable">
+                    <tr>
+                        <td colspan="10" style="text-align: center; padding: 40px;">Loading reports...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Feedback Modal -->
+    <div id="feedbackModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Add Feedback & Rating</h2>
+                <span class="close" onclick="closeModal()">&times;</span>
+            </div>
+            <div id="reportDetails"></div>
+            <form id="feedbackForm">
+                <input type="hidden" id="feedbackReportId">
+                <div class="form-group">
+                    <label>Your Feedback *</label>
+                    <textarea id="feedbackText" class="form-control" required placeholder="Enter your feedback on this report..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Rating (1-5 Stars) *</label>
+                    <div class="star-rating" id="starRating">
+                        <span class="star" data-rating="1">★</span>
+                        <span class="star" data-rating="2">★</span>
+                        <span class="star" data-rating="3">★</span>
+                        <span class="star" data-rating="4">★</span>
+                        <span class="star" data-rating="5">★</span>
+                    </div>
+                    <input type="hidden" id="ratingValue" value="0">
+                </div>
+                <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                    <button type="button" class="btn" onclick="closeModal()" style="background: #6c757d; color: white;">Cancel</button>
+                    <button type="submit" class="btn btn-feedback">Submit Feedback</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = '../api';
+        let currentReports = [];
+        let selectedRating = 0;
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            loadReports();
+            
+            // Setup filter inputs
+            ['filterStudent', 'filterTeacher', 'filterCategory', 'filterStatus', 'filterDateFrom', 'filterDateTo'].forEach(id => {
+                document.getElementById(id).addEventListener('change', loadReports);
+                if (id.includes('filterStudent') || id.includes('filterTeacher')) {
+                    document.getElementById(id).addEventListener('input', debounce(loadReports, 500));
+                }
+            });
+            
+            // Setup star rating
+            document.querySelectorAll('.star').forEach(star => {
+                star.addEventListener('click', function() {
+                    selectedRating = parseInt(this.getAttribute('data-rating'));
+                    document.getElementById('ratingValue').value = selectedRating;
+                    updateStarDisplay('starRating', selectedRating);
+                });
+            });
+            
+            document.getElementById('feedbackForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                await submitFeedback();
+            });
+        });
+        
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+        
+        function updateStarDisplay(containerId, rating) {
+            const container = document.getElementById(containerId);
+            container.querySelectorAll('.star').forEach((star, index) => {
+                if (index < rating) {
+                    star.classList.add('filled', 'active');
+                } else {
+                    star.classList.remove('filled', 'active');
+                }
+            });
+        }
+        
+        function clearFilters() {
+            document.getElementById('filterStudent').value = '';
+            document.getElementById('filterTeacher').value = '';
+            document.getElementById('filterCategory').value = 'all';
+            document.getElementById('filterStatus').value = 'All Reports';
+            document.getElementById('filterDateFrom').value = '';
+            document.getElementById('filterDateTo').value = '';
+            loadReports();
+        }
+        
+        async function loadReports() {
+            const tbody = document.getElementById('reportsTable');
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 40px;">Loading reports...</td></tr>';
+            
+            try {
+                const params = new URLSearchParams();
+                const status = document.getElementById('filterStatus').value;
+                const category = document.getElementById('filterCategory').value;
+                const studentName = document.getElementById('filterStudent').value.trim();
+                const teacherName = document.getElementById('filterTeacher').value.trim();
+                const dateFrom = document.getElementById('filterDateFrom').value;
+                const dateTo = document.getElementById('filterDateTo').value;
+                
+                if (status && status !== 'All Reports') params.append('status', status);
+                if (category && category !== 'all') params.append('category', category);
+                if (studentName) params.append('student_name', studentName);
+                if (teacherName) params.append('teacher_name', teacherName);
+                if (dateFrom) params.append('date_from', dateFrom);
+                if (dateTo) params.append('date_to', dateTo);
+                
+                const url = API_BASE + '/reports.php' + (params.toString() ? '?' + params.toString() : '');
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if (data.success && data.data.length > 0) {
+                    currentReports = data.data;
+                    tbody.innerHTML = data.data.map(report => {
+                        const statusClass = 'status-' + report.status.toLowerCase();
+                        const date = new Date(report.created_date).toLocaleString();
+                        const quizOrLesson = report.quiz || report.lesson || 'N/A';
+                        const truncatedContent = report.content.length > 50 
+                            ? report.content.substring(0, 50) + '...' 
+                            : report.content;
+                        
+                        const isTestFeedback = report.type === 'Test Feedback';
+                        const directionBadge = isTestFeedback 
+                            ? '<span class="direction-badge from-student">FROM Student</span>'
+                            : '<span class="direction-badge to-student">TO Student</span>';
+                        
+                        const ratingStars = report.admin_rating 
+                            ? '<div class="rating-display">' + '★'.repeat(report.admin_rating) + '☆'.repeat(5 - report.admin_rating) + '</div>'
+                            : '<span style="color: #999;">Not rated</span>';
+                        
+                        return `
+                            <tr>
+                                <td>${report.id}</td>
+                                <td>${report.student_name || report.student_username}</td>
+                                <td>${report.teacher_name || report.teacher_username || 'N/A'}</td>
+                                <td>${quizOrLesson}</td>
+                                <td>${report.type} ${directionBadge}</td>
+                                <td><span class="status-badge ${statusClass}">${report.status}</span></td>
+                                <td>${date}</td>
+                                <td class="content-cell" title="${report.content}">${truncatedContent}</td>
+                                <td>${ratingStars}</td>
+                                <td>
+                                    <button class="btn btn-feedback" onclick="openFeedbackModal(${report.id})">Feedback</button>
+                                    <button class="btn btn-download" onclick="downloadPDF(${report.id})">PDF</button>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('');
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 40px;">No reports found</td></tr>';
+                }
+            } catch (error) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 40px;">Error: ' + error.message + '</td></tr>';
+            }
+        }
+        
+        async function openFeedbackModal(reportId) {
+            const report = currentReports.find(r => r.id == reportId);
+            if (!report) {
+                try {
+                    const response = await fetch(API_BASE + '/reports.php?id=' + reportId);
+                    const data = await response.json();
+                    if (data.success) {
+                        displayReportInModal(data.data);
+                    }
+                } catch (error) {
+                    showMessage('Error loading report: ' + error.message, 'error');
+                }
+            } else {
+                displayReportInModal(report);
+            }
+        }
+        
+        function displayReportInModal(report) {
+            document.getElementById('feedbackReportId').value = report.id;
+            document.getElementById('feedbackText').value = report.admin_feedback || '';
+            
+            const rating = report.admin_rating || 0;
+            selectedRating = rating;
+            document.getElementById('ratingValue').value = rating;
+            updateStarDisplay('starRating', rating);
+            
+            const quizOrLesson = report.quiz || report.lesson || 'N/A';
+            const date = new Date(report.created_date).toLocaleString();
+            const isTestFeedback = report.type === 'Test Feedback';
+            const direction = isTestFeedback ? 'FROM Student' : 'TO Student';
+            
+            document.getElementById('reportDetails').innerHTML = `
+                <div style="background: #f9f9f9; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+                    <h3 style="margin-bottom: 10px;">Report #${report.id}</h3>
+                    <p><strong>Student:</strong> ${report.student_name || report.student_username}</p>
+                    ${report.teacher_name ? `<p><strong>Teacher:</strong> ${report.teacher_name || report.teacher_username}</p>` : ''}
+                    <p><strong>${report.quiz ? 'Quiz' : 'Lesson'}:</strong> ${quizOrLesson}</p>
+                    <p><strong>Type:</strong> ${report.type} <span class="direction-badge ${isTestFeedback ? 'from-student' : 'to-student'}">${direction}</span></p>
+                    <p><strong>Status:</strong> ${report.status}</p>
+                    <p><strong>Date:</strong> ${date}</p>
+                    <p style="margin-top: 10px;"><strong>Content:</strong></p>
+                    <p style="background: white; padding: 10px; border-radius: 3px;">${report.content}</p>
+                    ${report.admin_feedback ? `<div class="feedback-display"><strong>Previous Feedback:</strong> ${report.admin_feedback}</div>` : ''}
+                    ${report.admin_rating ? `<div style="margin-top: 10px;"><strong>Previous Rating:</strong> <div class="rating-display">${'★'.repeat(report.admin_rating)}${'☆'.repeat(5 - report.admin_rating)}</div></div>` : ''}
+                </div>
+            `;
+            
+            document.getElementById('feedbackModal').style.display = 'block';
+        }
+        
+        function closeModal() {
+            document.getElementById('feedbackModal').style.display = 'none';
+            document.getElementById('feedbackForm').reset();
+            selectedRating = 0;
+            updateStarDisplay('starRating', 0);
+        }
+        
+        async function submitFeedback() {
+            const reportId = document.getElementById('feedbackReportId').value;
+            const feedback = document.getElementById('feedbackText').value.trim();
+            const rating = document.getElementById('ratingValue').value;
+            
+            if (!feedback) {
+                showMessage('Please enter feedback', 'error');
+                return;
+            }
+            
+            if (!rating || rating == 0) {
+                showMessage('Please select a rating (1-5 stars)', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch(API_BASE + '/reports.php', {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        id: reportId,
+                        admin_feedback: feedback,
+                        admin_rating: parseInt(rating)
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    showMessage('Feedback and rating added successfully!', 'success');
+                    closeModal();
+                    loadReports();
+                } else {
+                    showMessage(data.message || 'Failed to add feedback', 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+            }
+        }
+        
+        function downloadPDF(reportId) {
+            window.open('../api/download_pdf.php?id=' + reportId, '_blank');
+        }
+        
+        window.onclick = function(event) {
+            const modal = document.getElementById('feedbackModal');
+            if (event.target == modal) {
+                closeModal();
+            }
+        }
+        
+        function showMessage(message, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = message;
+            messageDiv.className = 'message ' + type;
+            messageDiv.style.display = 'block';
+            
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, 5000);
+        }
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduMind - Student Dashboard</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div class="header">
+        <div class="header-content">
+            <h1>EduMind - Student Dashboard</h1>
+            <div class="user-info">
+                <span>Welcome, {{USER_NAME}}</span>
+                <a href="../api/logout.php" class="btn-logout">Logout</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="container">
+        <div id="message" class="message"></div>
+        
+        <div class="section">
+            <h2>Send Test Feedback to Teacher</h2>
+            <form id="reportForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Select Teacher *</label>
+                        <select id="teacherId" class="form-control" required>
+                            <option value="">Loading teachers...</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Quiz or Lesson *</label>
+                        <select id="reportCategory" class="form-control" required>
+                            <option value="">Select one</option>
+                            <option value="quiz">Quiz</option>
+                            <option value="lesson">Lesson</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="nameGroup" style="display: none;">
+                        <label id="nameLabel">Name *</label>
+                        <input type="text" id="nameInput" class="form-control" placeholder="">
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Test Feedback *</label>
+                        <textarea id="content" class="form-control" placeholder="Provide your feedback about the test..." required></textarea>
+                        <small style="color: #999; margin-top: 5px;">This feedback will be sent to the selected teacher</small>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Send Feedback</button>
+            </form>
+        </div>
+        
+        <div class="section">
+            <h2>My Reports</h2>
+            <div id="reportsList" class="reports-list">
+                <div class="empty-state">Loading reports...</div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = '../api';
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            loadReports();
+            loadTeachers();
+            
+            // Handle Quiz/Lesson dropdown change
+            document.getElementById('reportCategory').addEventListener('change', function() {
+                const category = this.value;
+                const nameGroup = document.getElementById('nameGroup');
+                const nameLabel = document.getElementById('nameLabel');
+                const nameInput = document.getElementById('nameInput');
+                
+                if (category === 'quiz') {
+                    nameGroup.style.display = 'flex';
+                    nameLabel.textContent = 'Quiz Name *';
+                    nameInput.placeholder = 'Enter quiz name';
+                    nameInput.setAttribute('required', 'required');
+                } else if (category === 'lesson') {
+                    nameGroup.style.display = 'flex';
+                    nameLabel.textContent = 'Lesson Name *';
+                    nameInput.placeholder = 'Enter lesson name';
+                    nameInput.setAttribute('required', 'required');
+                } else {
+                    nameGroup.style.display = 'none';
+                    nameInput.value = '';
+                    nameInput.removeAttribute('required');
+                }
+            });
+        });
+        
+        async function loadTeachers() {
+            const teacherSelect = document.getElementById('teacherId');
+            
+            try {
+                const response = await fetch(API_BASE + '/teachers.php');
+                const data = await response.json();
+                
+                if (data.success && data.data.length > 0) {
+                    teacherSelect.innerHTML = '<option value="">Select a teacher</option>';
+                    data.data.forEach(teacher => {
+                        const option = document.createElement('option');
+                        option.value = teacher.id;
+                        option.textContent = teacher.full_name + ' (' + teacher.username + ')';
+                        teacherSelect.appendChild(option);
+                    });
+                } else {
+                    teacherSelect.innerHTML = '<option value="">No teachers found</option>';
+                }
+            } catch (error) {
+                teacherSelect.innerHTML = '<option value="">Error loading teachers</option>';
+                console.error('Error loading teachers:', error);
+            }
+        }
+        
+        document.getElementById('reportForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const teacherId = document.getElementById('teacherId').value;
+            const reportCategory = document.getElementById('reportCategory').value;
+            const nameInput = document.getElementById('nameInput').value.trim();
+            const content = document.getElementById('content').value.trim();
+            
+            if (!teacherId || !reportCategory || !nameInput || !content) {
+                showMessage('Please fill in all required fields', 'error');
+                return;
+            }
+            
+            const reportData = {
+                type: 'Test Feedback',
+                teacher_id: parseInt(teacherId),
+                content: content
+            };
+            
+            // Add quiz or lesson based on selection
+            if (reportCategory === 'quiz') {
+                reportData.quiz = nameInput;
+            } else if (reportCategory === 'lesson') {
+                reportData.lesson = nameInput;
+            }
+            
+            try {
+                const response = await fetch(API_BASE + '/reports.php', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(reportData)
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    showMessage('Report submitted successfully!', 'success');
+                    document.getElementById('reportForm').reset();
+                    loadReports();
+                } else {
+                    showMessage(data.message || 'Failed to submit report', 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+            }
+        });
+        
+        async function loadReports() {
+            const listDiv = document.getElementById('reportsList');
+            listDiv.innerHTML = '<div class="empty-state">Loading reports...</div>';
+            
+            try {
+                const response = await fetch(API_BASE + '/reports.php');
+                const data = await response.json();
+                
+                if (data.success && data.data.length > 0) {
+                    listDiv.innerHTML = data.data.map(report => {
+                        const statusClass = 'status-' + report.status.toLowerCase();
+                        const date = new Date(report.created_date).toLocaleString();
+                        const quizOrLesson = report.quiz || report.lesson || 'N/A';
+                        const quizOrLessonLabel = report.quiz ? 'Quiz' : 'Lesson';
+                        
+                        return `
+                            <div class="report-card">
+                                <div class="report-header">
+                                    <span class="report-id">Report #${report.id}</span>
+                                    <span class="status-badge ${statusClass}">${report.status}</span>
+                                </div>
+                                <div style="margin-bottom: 8px;">
+                                    <strong>Type:</strong> ${report.type} | 
+                                    <strong>${quizOrLessonLabel}:</strong> ${quizOrLesson}
+                                </div>
+                                ${report.teacher_name ? `<div style="margin-bottom: 8px;"><strong>Teacher:</strong> ${report.teacher_name || report.teacher_username}</div>` : ''}
+                                <div style="margin-bottom: 8px;">
+                                    <strong>Date:</strong> ${date}
+                                </div>
+                                <div style="margin-bottom: 8px;">
+                                    <strong>Content:</strong> ${report.content.substring(0, 100)}${report.content.length > 100 ? '...' : ''}
+                                </div>
+                                ${report.admin_feedback ? `<div style="background: #e7f4e4; padding: 10px; border-radius: 5px; margin-top: 10px;"><strong>Admin Feedback:</strong> ${report.admin_feedback}</div>` : ''}
+                                <div style="margin-top: 10px;">
+                                    <button class="btn btn-primary" style="padding: 6px 12px; font-size: 12px;" onclick="downloadPDF(${report.id})">Download PDF</button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                } else {
+                    listDiv.innerHTML = '<div class="empty-state">No reports yet. Reports from teachers will appear here, or create your first report above!</div>';
+                }
+            } catch (error) {
+                listDiv.innerHTML = '<div class="empty-state">Error loading reports: ' + error.message + '</div>';
+            }
+        }
+        
+        function downloadPDF(reportId) {
+            window.open(API_BASE + '/download_pdf.php?id=' + reportId, '_blank');
+        }
+        
+        function showMessage(message, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = message;
+            messageDiv.className = 'message ' + type;
+            messageDiv.style.display = 'block';
+            
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, 5000);
+        }
+    </script>
+</body>
+</html>
+
